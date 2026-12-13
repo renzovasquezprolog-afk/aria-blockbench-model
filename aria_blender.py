@@ -258,7 +258,10 @@ for name, location, energy, size in (
     look_at(light, (0, 0, 1.65))
 
 scene = bpy.context.scene
-scene.render.engine = "BLENDER_EEVEE_NEXT"
+try:
+    scene.render.engine = "BLENDER_EEVEE_NEXT"
+except TypeError:
+    scene.render.engine = "BLENDER_EEVEE"
 scene.render.resolution_x = 900
 scene.render.resolution_y = 900
 scene.render.resolution_percentage = 100
