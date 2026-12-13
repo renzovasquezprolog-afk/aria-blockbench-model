@@ -1,0 +1,71 @@
+newmtl skin
+Ka 0.1290 0.0870 0.0840
+Kd 0.8600 0.5800 0.5600
+Ks 0.08 0.08 0.08
+Ns 16
+d 1
+illum 2
+
+newmtl skin_light
+Ka 0.1440 0.1050 0.1005
+Kd 0.9600 0.7000 0.6700
+Ks 0.08 0.08 0.08
+Ns 16
+d 1
+illum 2
+
+newmtl skin_shadow
+Ka 0.1020 0.0600 0.0600
+Kd 0.6800 0.4000 0.4000
+Ks 0.08 0.08 0.08
+Ns 16
+d 1
+illum 2
+
+newmtl cloth
+Ka 0.0112 0.0083 0.0128
+Kd 0.0750 0.0550 0.0850
+Ks 0.08 0.08 0.08
+Ns 16
+d 1
+illum 2
+
+newmtl cloth_light
+Ka 0.0225 0.0180 0.0240
+Kd 0.1500 0.1200 0.1600
+Ks 0.08 0.08 0.08
+Ns 16
+d 1
+illum 2
+
+newmtl green
+Ka 0.0022 0.0375 0.0225
+Kd 0.0150 0.2500 0.1500
+Ks 0.08 0.08 0.08
+Ns 16
+d 1
+illum 2
+
+newmtl green_light
+Ka 0.0045 0.0570 0.0345
+Kd 0.0300 0.3800 0.2300
+Ks 0.08 0.08 0.08
+Ns 16
+d 1
+illum 2
+
+newmtl green_dark
+Ka 0.0012 0.0180 0.0120
+Kd 0.0080 0.1200 0.0800
+Ks 0.08 0.08 0.08
+Ns 16
+d 1
+illum 2
+
+newmtl eye
+Ka 0.0030 0.0480 0.0375
+Kd 0.0200 0.3200 0.2500
+Ks 0.08 0.08 0.08
+Ns 16
+d 1
+illum 2
