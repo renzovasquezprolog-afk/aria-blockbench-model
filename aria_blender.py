@@ -5,38 +5,36 @@ import os
 from mathutils import Vector
 
 
-def material(name, color, roughness=0.68, metallic=0.0):
+def make_material(name, color, roughness=0.7):
     mat = bpy.data.materials.new(name)
-    mat.diffuse_color = (*color, 1.0)
+    mat.diffuse_color = (*color, 1)
     mat.use_nodes = True
     shader = mat.node_tree.nodes.get("Principled BSDF")
-    shader.inputs["Base Color"].default_value = (*color, 1.0)
+    shader.inputs["Base Color"].default_value = (*color, 1)
     shader.inputs["Roughness"].default_value = roughness
-    shader.inputs["Metallic"].default_value = metallic
     return mat
 
 
-skin = material("Warm skin", (0.86, 0.57, 0.55), 0.72)
-skin_light = material("Skin highlight", (0.95, 0.68, 0.65), 0.72)
-black = material("Soft black fabric", (0.025, 0.020, 0.030), 0.82)
-black_trim = material("Fabric trim", (0.085, 0.065, 0.095), 0.76)
-hair = material("Deep emerald hair", (0.012, 0.24, 0.14), 0.55)
-hair_light = material("Hair highlights", (0.025, 0.36, 0.21), 0.56)
-eye_white = material("Eye whites", (0.92, 0.88, 0.82), 0.38)
-iris = material("Green eyes", (0.035, 0.42, 0.30), 0.34)
-dark = material("Dark details", (0.035, 0.025, 0.035), 0.55)
+skin = make_material("Skin", (0.82, 0.49, 0.47))
+skin_highlight = make_material("Skin highlight", (0.94, 0.64, 0.61))
+fabric = make_material("Black fabric", (0.025, 0.022, 0.032), 0.84)
+fabric_trim = make_material("Fabric trim", (0.10, 0.075, 0.11), 0.76)
+hair = make_material("Emerald hair", (0.012, 0.23, 0.13), 0.56)
+hair_light = make_material("Hair highlights", (0.025, 0.35, 0.20), 0.56)
+white = make_material("Eye whites", (0.92, 0.88, 0.83), 0.35)
+iris = make_material("Green irises", (0.025, 0.39, 0.28), 0.3)
+dark = make_material("Dark details", (0.025, 0.018, 0.023), 0.56)
 
 
-def smooth(obj, mat):
-    if mat:
-        obj.data.materials.append(mat)
+def smooth_mesh(obj, mat):
+    obj.data.materials.append(mat)
     if obj.type == "MESH":
-        for polygon in obj.data.polygons:
-            polygon.use_smooth = True
+        for face in obj.data.polygons:
+            face.use_smooth = True
     return obj
 
 
-def uv_ellipsoid(name, location, scale, mat, segments=32, rings=20):
+def ellipsoid(name, location, scale, mat, segments=32, rings=20):
     bpy.ops.mesh.primitive_uv_sphere_add(
         segments=segments, ring_count=rings, location=location
     )
@@ -44,20 +42,70 @@ def uv_ellipsoid(name, location, scale, mat, segments=32, rings=20):
     obj.name = name
     obj.scale = scale
     bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
-    return smooth(obj, mat)
+    return smooth_mesh(obj, mat)
 
 
-def ring_mesh(name, sections, mat, segments=48, cap_ends=True):
+def create_continuous_body():
+    data = bpy.data.metaballs.new("Continuous organic body")
+    data.resolution = 0.025
+    data.render_resolution = 0.02
+    data.threshold = 0.62
+    obj = bpy.data.objects.new("Body - continuous smooth mesh", data)
+    bpy.context.collection.objects.link(obj)
+
+    def add_form(name, center, radii):
+        element = data.elements.new()
+        element.type = "ELLIPSOID"
+        element.co = center
+        element.radius = 1.0
+        element.size_x, element.size_y, element.size_z = radii
+
+    # One metaball surface blends the torso, hips, limbs and head together.
+    forms = [
+        ((0, 0.01, 1.28), (0.54, 0.35, 0.30)),       # pelvis
+        ((0, 0.00, 1.56), (0.36, 0.28, 0.36)),       # waist
+        ((0, 0.00, 1.87), (0.48, 0.31, 0.39)),       # ribcage
+        ((-0.235, -0.205, 2.025), (0.285, 0.31, 0.29)),
+        ((0.235, -0.205, 2.025), (0.285, 0.31, 0.29)),
+        ((0, 0.015, 2.34), (0.15, 0.16, 0.22)),      # neck
+        ((0, 0.00, 2.77), (0.315, 0.285, 0.405)),    # head
+    ]
+    for form in forms:
+        add_form("body", *form)
+
+    for sign in (-1, 1):
+        x = sign * 0.30
+        add_form("upper thigh", (x, 0.015, 0.94), (0.285, 0.285, 0.60))
+        add_form("calf", (sign * 0.315, 0.025, 0.40), (0.19, 0.205, 0.43))
+        add_form("foot", (sign * 0.315, -0.085, 0.12), (0.16, 0.29, 0.12))
+        # Rear-facing glute volume merges into the pelvis rather than floating.
+        add_form("hip", (sign * 0.205, 0.23, 1.26), (0.34, 0.36, 0.29))
+
+        # Upper arm, forearm and hand merge into one soft silhouette.
+        add_form("shoulder", (sign * 0.445, 0.005, 2.04), (0.16, 0.17, 0.20))
+        add_form("upper arm", (sign * 0.55, 0.00, 1.82), (0.12, 0.13, 0.31))
+        add_form("forearm", (sign * 0.66, -0.015, 1.48), (0.095, 0.105, 0.30))
+        add_form("hand", (sign * 0.68, -0.035, 1.20), (0.09, 0.095, 0.14))
+
+    bpy.context.view_layer.objects.active = obj
+    obj.select_set(True)
+    bpy.ops.object.convert(target="MESH")
+    obj = bpy.context.object
+    obj.name = "Body - continuous smooth mesh"
+    smooth_mesh(obj, skin)
+    modifier = obj.modifiers.new("Soft surface", "SUBSURF")
+    modifier.levels = 1
+    modifier.render_levels = 1
+    return obj
+
+
+def ring_mesh(name, sections, mat, segments=48, solidify=0.02, subdiv=2):
     verts = []
     faces = []
     for z, rx, ry, center_y in sections:
         for i in range(segments):
-            angle = 2.0 * math.pi * i / segments
-            verts.append((
-                rx * math.cos(angle),
-                center_y + ry * math.sin(angle),
-                z,
-            ))
+            angle = 2 * math.pi * i / segments
+            verts.append((rx * math.cos(angle), center_y + ry * math.sin(angle), z))
     for row in range(len(sections) - 1):
         for i in range(segments):
             a = row * segments + i
@@ -65,183 +113,191 @@ def ring_mesh(name, sections, mat, segments=48, cap_ends=True):
             c = (row + 1) * segments + (i + 1) % segments
             d = (row + 1) * segments + i
             faces.append((a, b, c, d))
-    if cap_ends:
-        faces.append(tuple(reversed(range(segments))))
-        start = (len(sections) - 1) * segments
-        faces.append(tuple(start + i for i in range(segments)))
 
     mesh = bpy.data.meshes.new(name + " mesh")
     mesh.from_pydata(verts, [], faces)
     mesh.update()
     obj = bpy.data.objects.new(name, mesh)
     bpy.context.collection.objects.link(obj)
-    smooth(obj, mat)
+    smooth_mesh(obj, mat)
 
     bm = bmesh.new()
     bm.from_mesh(mesh)
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     bm.to_mesh(mesh)
     bm.free()
+
+    if solidify:
+        shell = obj.modifiers.new("Fabric thickness", "SOLIDIFY")
+        shell.thickness = solidify
+    if subdiv:
+        smooth = obj.modifiers.new("Smooth fabric", "SUBSURF")
+        smooth.levels = subdiv
+        smooth.render_levels = subdiv
     return obj
 
 
-def tapered_curve(name, points, radii, mat, bevel=0.09, resolution=12):
-    curve = bpy.data.curves.new(name + " curve", "CURVE")
-    curve.dimensions = "3D"
-    curve.resolution_u = resolution
-    curve.bevel_depth = bevel
-    curve.bevel_resolution = 5
-    spline = curve.splines.new("BEZIER")
+def bra_cup(name, center_x):
+    # Curved fabric patch on the lower/front part of each breast.
+    verts = []
+    faces = []
+    lat_steps = 12
+    arc_steps = 16
+    cx, cy, cz = center_x, -0.205, 2.025
+    rx, ry, rz = 0.298, 0.326, 0.303
+    for j in range(lat_steps + 1):
+        latitude = -1.08 + 1.16 * j / lat_steps
+        for i in range(arc_steps + 1):
+            angle = -1.0 + 2.0 * i / arc_steps
+            x = cx + rx * math.cos(latitude) * math.sin(angle)
+            y = cy - ry * math.cos(latitude) * math.cos(angle)
+            z = cz + rz * math.sin(latitude)
+            verts.append((x, y - 0.012, z))
+    for j in range(lat_steps):
+        for i in range(arc_steps):
+            a = j * (arc_steps + 1) + i
+            b = a + 1
+            c = b + arc_steps + 1
+            d = a + arc_steps + 1
+            faces.append((a, b, c, d))
+    mesh = bpy.data.meshes.new(name + " mesh")
+    mesh.from_pydata(verts, [], faces)
+    mesh.update()
+    obj = bpy.data.objects.new(name, mesh)
+    bpy.context.collection.objects.link(obj)
+    smooth_mesh(obj, fabric)
+    shell = obj.modifiers.new("Cup thickness", "SOLIDIFY")
+    shell.thickness = 0.018
+    sub = obj.modifiers.new("Cup smoothing", "SUBSURF")
+    sub.levels = 2
+    sub.render_levels = 2
+    return obj
+
+
+def curve_tube(name, points, radii, mat, bevel=0.045):
+    data = bpy.data.curves.new(name + " curve", "CURVE")
+    data.dimensions = "3D"
+    data.resolution_u = 16
+    data.bevel_depth = bevel
+    data.bevel_resolution = 5
+    spline = data.splines.new("BEZIER")
     spline.bezier_points.add(len(points) - 1)
     for point, co, radius in zip(spline.bezier_points, points, radii):
         point.co = co
         point.radius = radius
         point.handle_left_type = "AUTO"
         point.handle_right_type = "AUTO"
-    obj = bpy.data.objects.new(name, curve)
+    obj = bpy.data.objects.new(name, data)
     bpy.context.collection.objects.link(obj)
     obj.data.materials.append(mat)
     return obj
 
 
 def look_at(obj, target):
-    obj.rotation_euler = (Vector(target) - obj.location).to_track_quat("-Z", "Y").to_euler()
+    direction = Vector(target) - obj.location
+    obj.rotation_euler = direction.to_track_quat("-Z", "Y").to_euler()
 
 
-# Start with a clean scene.
+# Clean the default scene.
 bpy.ops.object.select_all(action="SELECT")
 bpy.ops.object.delete(use_global=False)
 
-# Continuous, softly contoured torso. The back is +Y and the face is -Y.
-ring_mesh("Body", [
-    (1.10, 0.43, 0.27, 0.02),
-    (1.20, 0.55, 0.34, 0.02),
-    (1.34, 0.58, 0.36, 0.02),
-    (1.48, 0.47, 0.31, 0.02),
-    (1.60, 0.36, 0.25, 0.02),
-    (1.75, 0.34, 0.25, 0.02),
-    (1.88, 0.40, 0.28, 0.02),
-    (2.02, 0.48, 0.31, 0.02),
-    (2.15, 0.48, 0.30, 0.02),
-    (2.24, 0.37, 0.25, 0.02),
-], skin)
+body = create_continuous_body()
 
-# Legs and soft, rounded hips.
-for side, x in (("Left", -0.31), ("Right", 0.31)):
-    ring_mesh(side + " leg", [
-        (0.14, 0.13, 0.16, 0.01),
-        (0.27, 0.17, 0.19, 0.01),
-        (0.50, 0.20, 0.22, 0.01),
-        (0.74, 0.23, 0.25, 0.01),
-        (0.98, 0.28, 0.29, 0.01),
-        (1.19, 0.32, 0.32, 0.01),
-        (1.38, 0.32, 0.31, 0.01),
-    ], skin, segments=32)
-    uv_ellipsoid(side + " foot", (x, -0.10, 0.12), (0.17, 0.33, 0.13), black)
-    uv_ellipsoid(side + " rounded cheek", (x * 0.88, 0.29, 1.27),
-                 (0.34, 0.35, 0.29), skin, 32, 20)
+# Fitted black top and curved bra cups.
+ring_mesh("Fitted corset", [
+    (1.59, 0.37, 0.275, 0.01),
+    (1.68, 0.355, 0.265, 0.01),
+    (1.79, 0.37, 0.275, 0.01),
+    (1.88, 0.425, 0.292, 0.01),
+], fabric, solidify=0.025, subdiv=2)
+bra_cup("Left bra cup", -0.235)
+bra_cup("Right bra cup", 0.235)
+curve_tube("Left shoulder strap", [
+    (-0.40, -0.20, 1.91), (-0.40, -0.16, 2.08), (-0.34, -0.10, 2.19)
+], [0.8, 0.8, 0.7], fabric, 0.035)
+curve_tube("Right shoulder strap", [
+    (0.40, -0.20, 1.91), (0.40, -0.16, 2.08), (0.34, -0.10, 2.19)
+], [0.8, 0.8, 0.7], fabric, 0.035)
 
-uv_ellipsoid("Pelvis", (0, 0.02, 1.28), (0.57, 0.35, 0.27), skin)
+# High-waisted briefs and a short, softly flared skirt.
+ring_mesh("High waist", [
+    (1.47, 0.49, 0.32, 0.02),
+    (1.40, 0.54, 0.35, 0.02),
+], fabric, solidify=0.025, subdiv=1)
+ring_mesh("Flared short skirt", [
+    (1.43, 0.52, 0.34, 0.02),
+    (1.34, 0.58, 0.38, 0.02),
+    (1.20, 0.65, 0.42, 0.02),
+    (1.08, 0.70, 0.46, 0.02),
+], fabric, solidify=0.025, subdiv=2)
 
-# Chest silhouette and visible upper portion above the dark top.
-for side, x in (("Left", -0.235), ("Right", 0.235)):
-    uv_ellipsoid(side + " bust", (x, -0.225, 2.035),
-                 (0.275, 0.31, 0.285), skin_light, 32, 24)
-    uv_ellipsoid(side + " bra cup", (x, -0.285, 1.965),
-                 (0.278, 0.255, 0.175), black, 32, 20)
-
-# Fitted black top, short flared skirt and opaque under-shorts.
-ring_mesh("Fitted top", [
-    (1.61, 0.365, 0.266, 0.018),
-    (1.72, 0.355, 0.263, 0.018),
-    (1.84, 0.385, 0.280, 0.018),
-    (1.94, 0.430, 0.298, 0.018),
-], black, segments=48)
-uv_ellipsoid("Shorts", (0, 0.025, 1.28), (0.59, 0.375, 0.215), black)
-ring_mesh("Short flared skirt", [
-    (1.43, 0.48, 0.315, 0.018),
-    (1.36, 0.55, 0.35, 0.018),
-    (1.22, 0.63, 0.40, 0.018),
-    (1.08, 0.69, 0.44, 0.018),
-], black, segments=48)
-
-# Thigh-high stockings with a visible top band.
-for side, x in (("Left", -0.31), ("Right", 0.31)):
+# Smooth thigh-high stockings and top bands.
+for side, sign in (("Left", -1), ("Right", 1)):
+    x = sign * 0.30
     ring_mesh(side + " stocking", [
-        (0.16, 0.145, 0.175, 0.01),
-        (0.30, 0.184, 0.205, 0.01),
-        (0.52, 0.214, 0.235, 0.01),
-        (0.72, 0.244, 0.265, 0.01),
-        (0.82, 0.258, 0.278, 0.01),
-    ], black, segments=32)
+        (0.15, 0.155, 0.18, 0.015),
+        (0.30, 0.19, 0.21, 0.015),
+        (0.52, 0.22, 0.24, 0.015),
+        (0.72, 0.245, 0.265, 0.015),
+        (0.84, 0.26, 0.28, 0.015),
+    ], fabric, segments=32, solidify=0.02, subdiv=1)
     ring_mesh(side + " stocking band", [
-        (0.78, 0.255, 0.276, 0.01),
-        (0.86, 0.265, 0.285, 0.01),
-    ], black_trim, segments=32)
-    # Fine garter straps on the front of each thigh.
-    tapered_curve(side + " garter", [
-        (x, -0.292, 0.87), (x, -0.30, 1.10), (x, -0.28, 1.30)
-    ], [0.8, 0.8, 0.8], black, bevel=0.025)
+        (0.79, 0.252, 0.274, 0.015),
+        (0.86, 0.265, 0.286, 0.015),
+    ], fabric_trim, segments=32, solidify=0.018, subdiv=1)
+    curve_tube(side + " garter", [
+        (x, -0.29, 0.86), (x, -0.30, 1.05), (x, -0.27, 1.28)
+    ], [0.8, 0.8, 0.8], fabric, 0.022)
 
-# Arms, long gloves and hands.
+# Long gloves over the lower arms.
 for side, sign in (("Left", -1), ("Right", 1)):
-    tapered_curve(side + " arm", [
-        (sign * 0.42, 0.0, 2.08),
-        (sign * 0.58, -0.005, 1.88),
-        (sign * 0.66, -0.015, 1.58),
-        (sign * 0.68, -0.035, 1.30),
-    ], [1.35, 1.05, 0.82, 0.72], skin, bevel=0.105)
-    tapered_curve(side + " glove", [
-        (sign * 0.66, -0.02, 1.70),
-        (sign * 0.67, -0.03, 1.48),
+    curve_tube(side + " long glove", [
+        (sign * 0.58, -0.015, 1.76),
+        (sign * 0.65, -0.025, 1.50),
         (sign * 0.68, -0.04, 1.25),
-    ], [1.0, 0.95, 0.82], black, bevel=0.12)
-    uv_ellipsoid(side + " hand", (sign * 0.68, -0.05, 1.20),
-                 (0.105, 0.10, 0.15), skin)
+    ], [1.0, 0.9, 0.72], fabric, 0.105)
 
-# Neck and stylized head.
-uv_ellipsoid("Neck", (0, 0.015, 2.34), (0.15, 0.16, 0.22), skin)
-uv_ellipsoid("Head", (0, -0.015, 2.78), (0.315, 0.285, 0.405), skin, 40, 28)
-
-# Eyes and simple face details face toward -Y.
+# Face details, positioned on the front (-Y).
 for side, x in (("Left", -0.115), ("Right", 0.115)):
-    uv_ellipsoid(side + " eye", (x, -0.280, 2.81), (0.074, 0.035, 0.046), eye_white, 24, 16)
-    uv_ellipsoid(side + " iris", (x, -0.310, 2.81), (0.032, 0.018, 0.037), iris, 20, 12)
-    tapered_curve(side + " eyebrow", [
-        (x - 0.055, -0.288, 2.89), (x, -0.300, 2.91), (x + 0.055, -0.288, 2.89)
-    ], [0.55, 0.65, 0.55], dark, bevel=0.018)
-tapered_curve("Mouth", [(-0.035, -0.291, 2.695), (0, -0.300, 2.688),
-                        (0.035, -0.291, 2.695)], [0.5, 0.55, 0.5], dark, bevel=0.009)
+    ellipsoid(side + " eye white", (x, -0.277, 2.80),
+              (0.072, 0.034, 0.043), white, 24, 16)
+    ellipsoid(side + " iris", (x, -0.306, 2.80),
+              (0.031, 0.016, 0.035), iris, 20, 12)
+    curve_tube(side + " eyebrow", [
+        (x - 0.052, -0.285, 2.88), (x, -0.294, 2.90),
+        (x + 0.052, -0.285, 2.88),
+    ], [0.55, 0.65, 0.55], dark, 0.014)
+curve_tube("Mouth", [
+    (-0.03, -0.285, 2.69), (0, -0.292, 2.685), (0.03, -0.285, 2.69)
+], [0.5, 0.55, 0.5], dark, 0.008)
 
-# Hair cap, back curtain and two long front locks.
-uv_ellipsoid("Hair cap", (0, 0.015, 3.025), (0.345, 0.315, 0.255), hair, 40, 24)
-uv_ellipsoid("Back hair", (0, 0.225, 2.48), (0.325, 0.19, 0.61), hair, 36, 24)
+# Hair cap and layered locks, built as smooth meshes and tapered curves.
+ellipsoid("Hair cap", (0, 0.005, 3.015), (0.345, 0.315, 0.25), hair, 40, 28)
+ellipsoid("Back hair", (0, 0.235, 2.48), (0.33, 0.18, 0.62), hair, 36, 24)
 for side, sign in (("Left", -1), ("Right", 1)):
-    tapered_curve(side + " long hair", [
-        (sign * 0.255, -0.12, 3.02),
-        (sign * 0.325, -0.09, 2.78),
-        (sign * 0.35, -0.035, 2.35),
-        (sign * 0.30, -0.01, 1.78),
-    ], [1.0, 1.0, 0.86, 0.62], hair, bevel=0.105)
-    tapered_curve(side + " hair highlight", [
-        (sign * 0.31, -0.18, 2.91),
-        (sign * 0.355, -0.14, 2.48),
-        (sign * 0.32, -0.10, 2.02),
-    ], [0.65, 0.58, 0.38], hair_light, bevel=0.025)
+    curve_tube(side + " long front lock", [
+        (sign * 0.25, -0.14, 3.03),
+        (sign * 0.32, -0.11, 2.78),
+        (sign * 0.35, -0.05, 2.34),
+        (sign * 0.30, -0.015, 1.76),
+    ], [1.0, 1.0, 0.86, 0.62], hair, 0.095)
+    curve_tube(side + " hair highlight", [
+        (sign * 0.30, -0.21, 2.88),
+        (sign * 0.35, -0.16, 2.44),
+        (sign * 0.32, -0.11, 2.00),
+    ], [0.65, 0.55, 0.35], hair_light, 0.022)
+for index, x in enumerate((-0.18, -0.06, 0.06, 0.18)):
+    ellipsoid("Bang %d" % index, (x, -0.255, 3.00 - abs(x) * 0.12),
+              (0.105, 0.072, 0.18), hair, 24, 16)
 
-# Separate, smooth bangs frame the face.
-for index, x in enumerate((-0.19, -0.065, 0.065, 0.19)):
-    uv_ellipsoid("Bangs %d" % index, (x, -0.255, 3.005 - abs(x) * 0.12),
-                 (0.105, 0.075, 0.19), hair_light if index == 1 else hair,
-                 24, 16)
-
-# Studio camera and lighting for a useful first view when opening the file.
-bpy.ops.object.camera_add(location=(3.7, -7.5, 2.25))
+# Presentation camera and soft studio lights.
+bpy.ops.object.camera_add(location=(3.6, -7.6, 2.2))
 camera = bpy.context.object
 camera.name = "Presentation camera"
 look_at(camera, (0, 0, 1.62))
 camera.data.type = "ORTHO"
-camera.data.ortho_scale = 4.0
+camera.data.ortho_scale = 3.9
 bpy.context.scene.camera = camera
 
 for name, location, energy, size in (
@@ -269,7 +325,6 @@ scene.render.image_settings.file_format = "PNG"
 scene.world.color = (0.055, 0.055, 0.065)
 scene.view_settings.view_transform = "AgX"
 
-# Save the native Blender project to the Desktop (or the home folder if needed).
 desktop = os.path.join(os.path.expanduser("~"), "Desktop")
 if not os.path.isdir(desktop):
     desktop = os.path.expanduser("~")
